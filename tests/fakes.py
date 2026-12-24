@@ -23,7 +23,7 @@ class FakeModel:
         return _Call(id=f"call_{self.n}", type="function",
                      function=NS(name=name, arguments=json.dumps(args)))
 
-    def create(self, model, messages, tools, temperature):
+    def create(self, model, messages, tools, temperature, max_tokens=None):
         user = next(m["content"] for m in messages if m["role"] == "user")
         journeys = re.findall(r"^- (\w+):", user, re.M)
         results = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]

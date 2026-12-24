@@ -5,6 +5,10 @@ on:
       sentry_dsn:
         description: "Sentry DSN for this run (a dedicated key, disabled after the rehearsal)"
         required: false
+      model:
+        description: "Ollama model"
+        required: false
+        default: "qwen2.5:7b"
   push:
     branches: [main]
 permissions:
@@ -30,18 +34,19 @@ jobs:
       - name: Start an open-weight model locally (Ollama, CPU, no API bill)
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          (ollama serve > ollama.log 2>&1 &)
+          (OLLAMA_CONTEXT_LENGTH=8192 ollama serve > ollama.log 2>&1 &)
           until curl -s localhost:11434/api/tags >/dev/null; do sleep 1; done
           ollama pull "$OLLAMA_MODEL"
         env:
-          OLLAMA_MODEL: qwen2.5:7b
+          OLLAMA_MODEL: ${{ inputs.model || 'qwen2.5:7b' }}
       - name: Plan with the model, trace to Sentry
         env:
           CADENCE_BASE_URL: http://localhost:11434/v1
-          CADENCE_MODEL: qwen2.5:7b
+          CADENCE_MODEL: ${{ inputs.model || 'qwen2.5:7b' }}
           CADENCE_API_KEY: ollama
           SENTRY_DSN: ${{ inputs.sentry_dsn || secrets.SENTRY_DSN }}
           SENTRY_AGENT_HINTS: "0"
+        timeout-minutes: 40
         run: |
           [ -n "$SENTRY_DSN" ] && echo "::add-mask::$SENTRY_DSN"
           python run.py

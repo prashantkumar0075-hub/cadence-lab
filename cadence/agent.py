@@ -61,7 +61,7 @@ def run_agent(client, journeys, ledger, agent_name):
         for _ in range(MAX_TURNS):
             # The OpenAI integration records this call as a gen_ai.chat span with tokens and model.
             resp = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
-                                                  temperature=0)
+                                                  temperature=0, max_tokens=400)
             stats["model_calls"] += 1
             if isinstance(resp, str):  # non-JSON reply from the model endpoint: fail loudly with its text
                 raise RuntimeError(f"model endpoint returned non-JSON: {resp[:400]}")
@@ -69,6 +69,8 @@ def run_agent(client, journeys, ledger, agent_name):
                 stats["input_tokens"] += resp.usage.prompt_tokens or 0
                 stats["output_tokens"] += resp.usage.completion_tokens or 0
             msg = resp.choices[0].message
+            print(f"  [{agent_name}] call {stats['model_calls']}: "
+                  f"{[c.function.name for c in (msg.tool_calls or [])] or 'final answer'}", flush=True)
             calls = msg.tool_calls or []
             messages.append({"role": "assistant", "content": msg.content or "",
                              **({"tool_calls": [c.model_dump() if hasattr(c, "model_dump") else c for c in calls]}
