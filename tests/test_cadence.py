@@ -56,3 +56,20 @@ def test_corrected_has_no_duplicates_and_keeps_cart_for_ananya():
 def test_sloppy_model_cannot_slip_a_send_through():
     r = run_plan(FakeModel(sloppy=True), "corrected")
     assert r["approved_sends"] == 0 and r["tool_errors"] > 0
+
+
+class LoopingModel(FakeModel):
+    """Keeps asking for the same audience, like the 7B baseline renewal agent did on 24 Dec."""
+
+    def create(self, model, messages, tools, temperature, max_tokens=None):
+        from types import SimpleNamespace as NS
+        call = self._call("lookup_audience", journey_id="renewal")
+        return NS(choices=[NS(message=NS(content="", tool_calls=[call]))],
+                  usage=NS(prompt_tokens=50, completion_tokens=5))
+
+
+def test_loop_guard_stops_a_looping_model_early():
+    r = run_plan(LoopingModel(), "corrected")
+    assert r["repeat_calls"] == 6
+    assert r["model_calls"] == 7          # 1 real lookup + 6 repeats, then the guard stops it
+    assert r["approved_sends"] == 0

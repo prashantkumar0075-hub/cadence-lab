@@ -34,6 +34,14 @@ def _journey_prompt(journeys):
     return "Plan these journeys:\n" + "\n".join(lines)
 
 
+def _is_json(text):
+    try:
+        json.loads(text or "{}")
+        return True
+    except json.JSONDecodeError:
+        return False
+
+
 def _parse_final(text):
     text = (text or "").strip()
     if text.startswith("```"):
@@ -50,7 +58,10 @@ def _parse_final(text):
 
 def run_agent(client, journeys, ledger, agent_name):
     """One agent invocation: a tool-calling loop. Returns (final_plan, stats)."""
-    stats = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0, "errors": []}
+    stats = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0,
+             "repeat_calls": 0, "errors": []}
+    seen = {}            # (tool, args) -> earlier result: the loop guard
+    repeats_in_a_row = 0
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": _journey_prompt(journeys)}]
     with sentry_sdk.start_span(name=f"invoke_agent {agent_name}", attributes={"sentry.op": OP.GEN_AI_INVOKE_AGENT}) as span:
@@ -83,7 +94,19 @@ def run_agent(client, journeys, ledger, agent_name):
                 with sentry_sdk.start_span(name=f"execute_tool {name}", attributes={"sentry.op": OP.GEN_AI_EXECUTE_TOOL}) as tspan:
                     tspan.set_attribute(SPANDATA.GEN_AI_TOOL_NAME, name)
                     tspan.set_attribute(SPANDATA.GEN_AI_TOOL_INPUT, args or "")
-                    result = run_tool(ledger, name, args)
+                    sig = (name, json.dumps(json.loads(args or "{}"), sort_keys=True) if _is_json(args) else args)
+                    if sig in seen:
+                        # Loop guard: a repeated call gets the earlier answer and a nudge, not a fresh run.
+                        stats["repeat_calls"] += 1
+                        repeats_in_a_row += 1
+                        result = {"repeat": True, "earlier_result": seen[sig],
+                                  "note": "You already made this exact call. Use the earlier result and move on "
+                                          "to the next unchecked key or journey, or give the final JSON."}
+                        tspan.set_attribute("cadence.repeat_call", True)
+                    else:
+                        repeats_in_a_row = 0
+                        result = run_tool(ledger, name, args)
+                        seen[sig] = result
                     tspan.set_attribute(SPANDATA.GEN_AI_TOOL_OUTPUT, json.dumps(result))
                     if "error" in result:
                         stats["tool_errors"] += 1
@@ -91,6 +114,10 @@ def run_agent(client, journeys, ledger, agent_name):
                         tspan.set_attribute("cadence.tool_error", result["error"])
                 stats["tool_calls"] += 1
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
+            if repeats_in_a_row >= 6:
+                final = {"approved": [], "held": [], "stopped": "loop guard: six repeated calls in a row"}
+                span.set_attribute("cadence.stopped_by_loop_guard", True)
+                break
         if final is None:
             final = {"approved": [], "held": [], "turn_limit": True}
         for k, v in stats.items():
@@ -111,7 +138,8 @@ def run_plan(client, mode):
     shared = mode == "corrected"
     ledger = Ledger(shared=shared)
     ordered = sorted(JOURNEYS, key=lambda j: j["priority"])
-    totals = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0}
+    totals = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0,
+              "repeat_calls": 0}
     errors = []
     plans = []
     t0 = time.perf_counter()
