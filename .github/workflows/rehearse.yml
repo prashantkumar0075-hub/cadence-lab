@@ -1,6 +1,10 @@
 name: rehearse
 on:
   workflow_dispatch:
+    inputs:
+      sentry_dsn:
+        description: "Sentry DSN for this run (a dedicated key, disabled after the rehearsal)"
+        required: false
   push:
     branches: [main]
 permissions:
@@ -36,9 +40,11 @@ jobs:
           CADENCE_BASE_URL: http://localhost:11434/v1
           CADENCE_MODEL: qwen2.5:7b
           CADENCE_API_KEY: ollama
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_DSN: ${{ inputs.sentry_dsn || secrets.SENTRY_DSN }}
           SENTRY_AGENT_HINTS: "0"
-        run: python run.py
+        run: |
+          [ -n "$SENTRY_DSN" ] && echo "::add-mask::$SENTRY_DSN"
+          python run.py
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: results, path: results.json }

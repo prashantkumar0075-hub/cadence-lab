@@ -25,7 +25,7 @@ pip install -r requirements.txt
 python -m pytest -q tests                                  # offline, scripted model
 ollama pull qwen2.5:7b && SENTRY_DSN=... python run.py   # real model, traces to Sentry
 ```
-In GitHub Actions, run the `rehearse` workflow. It starts Ollama on the runner and sends traces with the `SENTRY_DSN` repository secret.
+In GitHub Actions, run the `rehearse` workflow. It starts Ollama on the runner and sends traces to the Sentry DSN given as the run input (or the `SENTRY_DSN` secret).
 
 ## Tests
 Eight offline tests cover consent, the weekly cap, unknown keys, the reserve-without-check guard, the shared ledger, both plans and a deliberately sloppy model that tries to reserve without checking.
