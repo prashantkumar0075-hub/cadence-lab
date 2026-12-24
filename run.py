@@ -1,0 +1,39 @@
+"""Run both plans against a real model and send the traces to Sentry.
+
+Env: SENTRY_DSN (required for traces), GITHUB_TOKEN (GitHub Models), CADENCE_MODEL (optional).
+"""
+import json
+import os
+import sys
+
+import sentry_sdk
+from openai import OpenAI
+from sentry_sdk.integrations.openai import OpenAIIntegration
+
+from cadence.agent import run_plan
+
+
+def main():
+    sentry_sdk.init(
+        dsn=os.environ.get("SENTRY_DSN"),
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "rehearsal"),
+        release="cadence-lab@2.0.0",
+        traces_sample_rate=1.0,
+        integrations=[OpenAIIntegration()],
+    )
+    client = OpenAI(base_url=os.environ.get("CADENCE_BASE_URL", "https://models.github.ai/inference"),
+                    api_key=os.environ["GITHUB_TOKEN"])
+    results = [run_plan(client, m) for m in ("baseline", "corrected")]
+    sentry_sdk.flush(timeout=10)
+    json.dump(results, open("results.json", "w"), indent=2)
+    for r in results:
+        print(f"{r['mode']:>9}: {r['approved_sends']} approved, {r['unique_people']} people, "
+              f"{r['collisions']} collisions | {r['model_calls']} model calls, {r['tool_calls']} tool calls, "
+              f"{r['tool_errors']} tool errors, tokens {r['input_tokens']}/{r['output_tokens']}, "
+              f"{r['seconds']} s, trace {r['trace_id']}")
+    bad = [r for r in results if r["mode"] == "corrected" and r["collisions"] != 0]
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
