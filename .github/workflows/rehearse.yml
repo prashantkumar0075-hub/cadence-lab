@@ -5,7 +5,6 @@ on:
     branches: [main]
 permissions:
   contents: read
-  models: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -24,9 +23,19 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: pip install -r requirements.txt
-      - name: Plan with a real model, trace to Sentry
+      - name: Start an open-weight model locally (Ollama, CPU, no API bill)
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > ollama.log 2>&1 &)
+          until curl -s localhost:11434/api/tags >/dev/null; do sleep 1; done
+          ollama pull "$OLLAMA_MODEL"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OLLAMA_MODEL: qwen2.5:3b
+      - name: Plan with the model, trace to Sentry
+        env:
+          CADENCE_BASE_URL: http://localhost:11434/v1
+          CADENCE_MODEL: qwen2.5:3b
+          CADENCE_API_KEY: ollama
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_AGENT_HINTS: "0"
         run: python run.py

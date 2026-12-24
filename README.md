@@ -4,7 +4,7 @@ An LLM send-planning agent for marketing journeys, traced end to end with Sentry
 
 **The problem.** Ananya Rao left a basket three hours ago, her membership is due next week and she joined the newsletter yesterday. Three journeys each check the same send history, and each approves her. Nothing errors. She still gets three emails today.
 
-**The agent.** A real model (`openai/gpt-4.1-mini` through GitHub Models) plans today's sends by calling three tools: `lookup_audience`, `check_policy` (consent, a two-a-week cap and today's reservations) and `reserve_send`. The model chooses the calls and writes the hold reasons. The tools enforce the policy, so the model can't approve a send that wasn't checked.
+**The agent.** An open-weight model (`qwen2.5:3b`, run locally with Ollama: no API bill) plans today's sends by calling three tools: `lookup_audience`, `check_policy` (consent, a two-a-week cap and today's reservations) and `reserve_send`. The model chooses the calls and writes the hold reasons. The tools enforce the policy, so the model can't approve a send that wasn't checked.
 
 | Run | How it plans | Result |
 |---|---|---|
@@ -23,9 +23,9 @@ All eight subscribers are fictional. Nothing connects to Salesforce or sends ema
 ```
 pip install -r requirements.txt
 python -m pytest -q tests                                  # offline, scripted model
-SENTRY_DSN=... GITHUB_TOKEN=... python run.py               # real model, traces to Sentry
+ollama pull qwen2.5:3b && SENTRY_DSN=... python run.py   # real model, traces to Sentry
 ```
-In GitHub Actions, run the `rehearse` workflow. It uses the workflow's own token for GitHub Models and the `SENTRY_DSN` repository secret.
+In GitHub Actions, run the `rehearse` workflow. It starts Ollama on the runner and sends traces with the `SENTRY_DSN` repository secret.
 
 ## Tests
 Eight offline tests cover consent, the weekly cap, unknown keys, the reserve-without-check guard, the shared ledger, both plans and a deliberately sloppy model that tries to reserve without checking.

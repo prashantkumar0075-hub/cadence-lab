@@ -1,6 +1,6 @@
 """Run both plans against a real model and send the traces to Sentry.
 
-Env: SENTRY_DSN (required for traces), GITHUB_TOKEN (GitHub Models), CADENCE_MODEL (optional).
+Env: SENTRY_DSN (traces), CADENCE_BASE_URL + CADENCE_MODEL (any OpenAI-compatible server; default local Ollama qwen2.5:3b).
 """
 import json
 import os
@@ -21,8 +21,8 @@ def main():
         traces_sample_rate=1.0,
         integrations=[OpenAIIntegration()],
     )
-    client = OpenAI(base_url=os.environ.get("CADENCE_BASE_URL", "https://models.github.ai/inference"),
-                    api_key=os.environ["GITHUB_TOKEN"])
+    client = OpenAI(base_url=os.environ.get("CADENCE_BASE_URL", "http://localhost:11434/v1"),
+                    api_key=os.environ.get("CADENCE_API_KEY", "ollama"))
     results = [run_plan(client, m) for m in ("baseline", "corrected")]
     sentry_sdk.flush(timeout=10)
     json.dump(results, open("results.json", "w"), indent=2)

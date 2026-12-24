@@ -15,8 +15,8 @@ from sentry_sdk.consts import OP, SPANDATA
 from .data import JOURNEYS, SUBSCRIBERS
 from .tools import Ledger, TOOL_SCHEMAS, run_tool
 
-MODEL = os.environ.get("CADENCE_MODEL", "openai/gpt-4.1-mini")
-MAX_TURNS = 40
+MODEL = os.environ.get("CADENCE_MODEL", "qwen2.5:3b")
+MAX_TURNS = 60
 
 SYSTEM = (
     "You plan today's marketing email sends. For each journey you are given, in the order given: "
