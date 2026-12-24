@@ -61,6 +61,8 @@ def run_agent(client, journeys, ledger, agent_name):
             resp = client.chat.completions.create(model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
                                                   temperature=0)
             stats["model_calls"] += 1
+            if isinstance(resp, str):  # non-JSON reply from the model endpoint: fail loudly with its text
+                raise RuntimeError(f"model endpoint returned non-JSON: {resp[:400]}")
             if getattr(resp, "usage", None):
                 stats["input_tokens"] += resp.usage.prompt_tokens or 0
                 stats["output_tokens"] += resp.usage.completion_tokens or 0
