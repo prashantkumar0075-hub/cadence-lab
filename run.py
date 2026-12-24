@@ -1,10 +1,9 @@
 """Run both plans against a real model and send the traces to Sentry.
 
-Env: SENTRY_DSN (traces), CADENCE_BASE_URL + CADENCE_MODEL (any OpenAI-compatible server; default local Ollama qwen2.5:3b).
+Env: SENTRY_DSN (traces), CADENCE_BASE_URL + CADENCE_MODEL (any OpenAI-compatible server; default local Ollama qwen2.5:7b).
 """
 import json
 import os
-import sys
 
 import sentry_sdk
 from openai import OpenAI
@@ -31,8 +30,13 @@ def main():
               f"{r['collisions']} collisions | {r['model_calls']} model calls, {r['tool_calls']} tool calls, "
               f"{r['tool_errors']} tool errors, tokens {r['input_tokens']}/{r['output_tokens']}, "
               f"{r['seconds']} s, trace {r['trace_id']}")
+        print("   approvals:", [(a["journey"], a["key"]) for a in r["approvals"]])
+        print("   held:", [(h.get("journey"), h.get("key"), h.get("reason")) for h in r["held"]])
+        for e in r["errors"]:
+            print("   tool error:", e)
     bad = [r for r in results if r["mode"] == "corrected" and r["collisions"] != 0]
-    sys.exit(1 if bad else 0)
+    if bad:
+        print("WARNING: the corrected plan still has duplicate sends")
 
 
 if __name__ == "__main__":

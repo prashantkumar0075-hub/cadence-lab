@@ -30,11 +30,11 @@ jobs:
           until curl -s localhost:11434/api/tags >/dev/null; do sleep 1; done
           ollama pull "$OLLAMA_MODEL"
         env:
-          OLLAMA_MODEL: qwen2.5:3b
+          OLLAMA_MODEL: qwen2.5:7b
       - name: Plan with the model, trace to Sentry
         env:
           CADENCE_BASE_URL: http://localhost:11434/v1
-          CADENCE_MODEL: qwen2.5:3b
+          CADENCE_MODEL: qwen2.5:7b
           CADENCE_API_KEY: ollama
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SENTRY_AGENT_HINTS: "0"

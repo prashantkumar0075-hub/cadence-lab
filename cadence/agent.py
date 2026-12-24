@@ -15,13 +15,15 @@ from sentry_sdk.consts import OP, SPANDATA
 from .data import JOURNEYS, SUBSCRIBERS
 from .tools import Ledger, TOOL_SCHEMAS, run_tool
 
-MODEL = os.environ.get("CADENCE_MODEL", "qwen2.5:3b")
+MODEL = os.environ.get("CADENCE_MODEL", "qwen2.5:7b")
 MAX_TURNS = 60
 
 SYSTEM = (
-    "You plan today's marketing email sends. For each journey you are given, in the order given: "
-    "call lookup_audience, then call check_policy for every key it returns, then call reserve_send only for "
-    "keys where check_policy returned allowed=true. Never reserve a key that was not checked. "
+    "You plan today's marketing email sends. Work through the journeys in the order given, one journey at a time. "
+    "For a journey: 1) call lookup_audience with its journey_id. 2) For each key it returns, in order, call "
+    "check_policy with that journey_id and key, and if the result says allowed=true call reserve_send with the "
+    "same journey_id and key before you check the next key. Use only keys returned by lookup_audience and the "
+    "exact journey_id strings given. Never call reserve_send for a key whose check_policy was not allowed. "
     "When every journey is done, reply with JSON only: "
     '{"approved": [{"journey": id, "key": k}], "held": [{"journey": id, "key": k, "reason": short plain reason}]}'
 )
@@ -48,7 +50,7 @@ def _parse_final(text):
 
 def run_agent(client, journeys, ledger, agent_name):
     """One agent invocation: a tool-calling loop. Returns (final_plan, stats)."""
-    stats = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0}
+    stats = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0, "errors": []}
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": _journey_prompt(journeys)}]
     with sentry_sdk.start_span(name=f"invoke_agent {agent_name}", attributes={"sentry.op": OP.GEN_AI_INVOKE_AGENT}) as span:
@@ -83,13 +85,15 @@ def run_agent(client, journeys, ledger, agent_name):
                     tspan.set_attribute(SPANDATA.GEN_AI_TOOL_OUTPUT, json.dumps(result))
                     if "error" in result:
                         stats["tool_errors"] += 1
+                        stats["errors"].append(f"{name}({args}): {result['error']}")
                         tspan.set_attribute("cadence.tool_error", result["error"])
                 stats["tool_calls"] += 1
                 messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(result)})
         if final is None:
             final = {"approved": [], "held": [], "turn_limit": True}
         for k, v in stats.items():
-            span.set_attribute(f"cadence.{k}", v)
+            if k != "errors":
+                span.set_attribute(f"cadence.{k}", v)
     return final, stats
 
 
@@ -106,6 +110,7 @@ def run_plan(client, mode):
     ledger = Ledger(shared=shared)
     ordered = sorted(JOURNEYS, key=lambda j: j["priority"])
     totals = {"model_calls": 0, "tool_calls": 0, "tool_errors": 0, "input_tokens": 0, "output_tokens": 0}
+    errors = []
     plans = []
     t0 = time.perf_counter()
     sentry_sdk.new_trace()  # each plan gets its own trace
@@ -116,6 +121,7 @@ def run_plan(client, mode):
             plans.append(plan)
             for k in totals:
                 totals[k] += st[k]
+            errors += st["errors"]
         else:
             for j in ordered:
                 ledger.start_journey()
@@ -123,6 +129,7 @@ def run_plan(client, mode):
                 plans.append(plan)
                 for k in totals:
                     totals[k] += st[k]
+                errors += st["errors"]
         summary = summarise(ledger)
         for k in ("approved_sends", "unique_people", "collisions"):
             root.set_attribute(f"cadence.{k}", summary[k])
@@ -132,6 +139,7 @@ def run_plan(client, mode):
     summary["model"] = MODEL
     summary["seconds"] = round(time.perf_counter() - t0, 2)
     summary["trace_id"] = trace_id
+    summary["errors"] = errors
     summary["held"] = [h for p in plans for h in p.get("held", [])]
     summary["model_approved_matches_ledger"] = sorted(
         (a.get("journey"), a.get("key")) for p in plans for a in p.get("approved", [])
